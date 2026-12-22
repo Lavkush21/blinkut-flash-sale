@@ -14,7 +14,6 @@ public class InventoryService {
 
     private final InventoryRepository inventoryRepository;
 
-    // Constructor Injection
     public InventoryService(InventoryRepository inventoryRepository) {
         this.inventoryRepository = inventoryRepository;
     }
@@ -29,28 +28,24 @@ public class InventoryService {
 
         if (inventory.getStoreId() == null ||
             inventory.getProductId() == null) {
-
             throw new IllegalArgumentException(
                     "Store ID and Product ID are required");
         }
 
         if (inventory.getStoreId() <= 0 ||
             inventory.getProductId() <= 0) {
-
             throw new IllegalArgumentException(
                     "Store ID and Product ID must be positive");
         }
 
         if (inventory.getAvailableQuantity() == null ||
             inventory.getReservedQuantity() == null) {
-
             throw new IllegalArgumentException(
                     "Stock quantities are required");
         }
 
         if (inventory.getAvailableQuantity() < 0 ||
             inventory.getReservedQuantity() < 0) {
-
             throw new IllegalArgumentException(
                     "Stock quantities cannot be negative");
         }
@@ -68,12 +63,11 @@ public class InventoryService {
         return inventoryRepository.save(inventory);
     }
 
-    // 2. Get inventory by Store ID and Product ID
+    // 2. Get inventory
     public Inventory getInventory(Long storeId, Long productId) {
 
         if (storeId == null || productId == null ||
             storeId <= 0 || productId <= 0) {
-
             throw new IllegalArgumentException(
                     "Valid Store ID and Product ID are required");
         }
@@ -85,7 +79,7 @@ public class InventoryService {
                                 "Inventory not found"));
     }
 
-    // 3. Reserve stock using atomic database update
+    // 3. Reserve stock
     @Transactional
     public boolean reserveStock(
             Long storeId,
@@ -94,7 +88,6 @@ public class InventoryService {
 
         if (storeId == null || productId == null ||
             storeId <= 0 || productId <= 0) {
-
             throw new IllegalArgumentException(
                     "Valid Store ID and Product ID are required");
         }
@@ -105,10 +98,35 @@ public class InventoryService {
         }
 
         int updatedRows = inventoryRepository.reserveStock(
-                storeId,
-                productId,
-                quantity);
+                storeId, productId, quantity);
 
         return updatedRows == 1;
+    }
+
+    // 4. Release reserved stock
+    @Transactional
+    public void releaseStock(
+            Long storeId,
+            Long productId,
+            Integer quantity) {
+
+        if (storeId == null || productId == null ||
+            storeId <= 0 || productId <= 0) {
+            throw new IllegalArgumentException(
+                    "Valid Store ID and Product ID are required");
+        }
+
+        if (quantity == null || quantity <= 0) {
+            throw new IllegalArgumentException(
+                    "Quantity must be greater than zero");
+        }
+
+        int updatedRows = inventoryRepository.releaseStock(
+                storeId, productId, quantity);
+
+        if (updatedRows != 1) {
+            throw new IllegalStateException(
+                    "Unable to release reserved stock");
+        }
     }
 }
