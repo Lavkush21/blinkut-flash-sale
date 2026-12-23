@@ -25,6 +25,7 @@ public class InventoryReservationService {
         this.inventoryService = inventoryService;
     }
 
+    // Create Inventory Reservation
     @Transactional
     public InventoryReservation createReservation(
             Long storeId, Long productId, Integer quantity) {
@@ -32,24 +33,30 @@ public class InventoryReservationService {
         if (storeId == null || storeId <= 0
                 || productId == null || productId <= 0
                 || quantity == null || quantity <= 0) {
-            throw new IllegalArgumentException("Invalid reservation details");
+
+            throw new IllegalArgumentException(
+                    "Invalid reservation details");
         }
 
         boolean reserved = inventoryService.reserveStock(
                 storeId, productId, quantity);
 
         if (!reserved) {
-            throw new IllegalArgumentException("Insufficient available stock");
+            throw new IllegalArgumentException(
+                    "Insufficient available stock");
         }
 
-        LocalDateTime expiryTime = LocalDateTime.now().plusMinutes(5);
+        LocalDateTime expiryTime =
+                LocalDateTime.now().plusMinutes(5);
 
-        InventoryReservation reservation = new InventoryReservation(
-                storeId, productId, quantity, expiryTime);
+        InventoryReservation reservation =
+                new InventoryReservation(
+                        storeId, productId, quantity, expiryTime);
 
         return reservationRepository.save(reservation);
     }
 
+    // Automatically Expire Reservations
     @Transactional
     public void expireReservations() {
 
@@ -67,6 +74,7 @@ public class InventoryReservationService {
                     ReservationStatus.EXPIRED);
 
             if (updatedRows == 1) {
+
                 inventoryService.releaseStock(
                         reservation.getStoreId(),
                         reservation.getProductId(),
@@ -75,12 +83,13 @@ public class InventoryReservationService {
         }
     }
 
-    // Confirm reservation
+    // Confirm Reservation
     @Transactional
     public void confirmReservation(Long reservationId) {
 
         if (reservationId == null || reservationId <= 0) {
-            throw new IllegalArgumentException("Invalid reservation ID");
+            throw new IllegalArgumentException(
+                    "Invalid reservation ID");
         }
 
         int updatedRows = reservationRepository.confirmReservation(
@@ -92,5 +101,36 @@ public class InventoryReservationService {
             throw new IllegalStateException(
                     "Reservation not found, expired or already confirmed");
         }
+    }
+
+    // Release Reservation When Payment Fails
+    @Transactional
+    public void releaseReservation(Long reservationId) {
+
+        if (reservationId == null || reservationId <= 0) {
+            throw new IllegalArgumentException(
+                    "Invalid reservation ID");
+        }
+
+        InventoryReservation reservation =
+                reservationRepository.findById(reservationId)
+                        .orElseThrow(() ->
+                                new IllegalArgumentException(
+                                        "Reservation not found"));
+
+        int updatedRows = reservationRepository.updateStatus(
+                reservationId,
+                ReservationStatus.RESERVED,
+                ReservationStatus.RELEASED);
+
+        if (updatedRows != 1) {
+            throw new IllegalStateException(
+                    "Reservation already processed or expired");
+        }
+
+        inventoryService.releaseStock(
+                reservation.getStoreId(),
+                reservation.getProductId(),
+                reservation.getQuantity());
     }
 }
