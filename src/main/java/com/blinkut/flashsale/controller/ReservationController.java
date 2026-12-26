@@ -55,4 +55,21 @@ public class ReservationController {
                     .body(e.getMessage());
         }
     }
+
+    // Release reservation
+    @PostMapping("/{reservationId}/release")
+    public ResponseEntity<?> releaseReservation(
+            @PathVariable Long reservationId) {
+
+        try {
+            reservationService.releaseReservation(reservationId);
+
+            return ResponseEntity.ok(
+                    "Reservation released successfully");
+
+        } catch (IllegalArgumentException | IllegalStateException e) {
+            return ResponseEntity.status(HttpStatus.CONFLICT)
+                    .body(e.getMessage());
+        }
+    }
 }

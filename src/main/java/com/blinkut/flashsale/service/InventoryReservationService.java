@@ -4,6 +4,8 @@ package com.blinkut.flashsale.service;
 import java.time.LocalDateTime;
 import java.util.List;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -13,6 +15,9 @@ import com.blinkut.flashsale.repository.InventoryReservationRepository;
 
 @Service
 public class InventoryReservationService {
+
+    private static final Logger log =
+            LoggerFactory.getLogger(InventoryReservationService.class);
 
     private final InventoryReservationRepository reservationRepository;
     private final InventoryService inventoryService;
@@ -25,18 +30,12 @@ public class InventoryReservationService {
         this.inventoryService = inventoryService;
     }
 
-    // Create Inventory Reservation
+    // Create Reservation
     @Transactional
     public InventoryReservation createReservation(
             Long storeId, Long productId, Integer quantity) {
 
-        if (storeId == null || storeId <= 0
-                || productId == null || productId <= 0
-                || quantity == null || quantity <= 0) {
-
-            throw new IllegalArgumentException(
-                    "Invalid reservation details");
-        }
+        validateReservation(storeId, productId, quantity);
 
         boolean reserved = inventoryService.reserveStock(
                 storeId, productId, quantity);
@@ -56,15 +55,14 @@ public class InventoryReservationService {
         return reservationRepository.save(reservation);
     }
 
-    // Automatically Expire Reservations
+    // Expire Reservations
     @Transactional
     public void expireReservations() {
 
-        LocalDateTime now = LocalDateTime.now();
-
         List<InventoryReservation> expiredReservations =
                 reservationRepository.findByStatusAndExpiresAtBefore(
-                        ReservationStatus.RESERVED, now);
+                        ReservationStatus.RESERVED,
+                        LocalDateTime.now());
 
         for (InventoryReservation reservation : expiredReservations) {
 
@@ -74,11 +72,12 @@ public class InventoryReservationService {
                     ReservationStatus.EXPIRED);
 
             if (updatedRows == 1) {
-
                 inventoryService.releaseStock(
                         reservation.getStoreId(),
                         reservation.getProductId(),
                         reservation.getQuantity());
+
+                log.info("Reservation expired: {}", reservation.getId());
             }
         }
     }
@@ -101,9 +100,11 @@ public class InventoryReservationService {
             throw new IllegalStateException(
                     "Reservation not found, expired or already confirmed");
         }
+
+        log.info("Reservation confirmed: {}", reservationId);
     }
 
-    // Release Reservation When Payment Fails
+    // Release Reservation
     @Transactional
     public void releaseReservation(Long reservationId) {
 
@@ -132,5 +133,18 @@ public class InventoryReservationService {
                 reservation.getStoreId(),
                 reservation.getProductId(),
                 reservation.getQuantity());
+
+        log.info("Reservation released: {}", reservationId);
+    }
+
+    private void validateReservation(
+            Long storeId, Long productId, Integer quantity) {
+
+        if (storeId == null || storeId <= 0
+                || productId == null || productId <= 0
+                || quantity == null || quantity <= 0) {
+            throw new IllegalArgumentException(
+                    "Invalid reservation details");
+        }
     }
 }

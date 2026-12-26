@@ -1,8 +1,8 @@
 
 package com.blinkut.flashsale.service;
 
-import java.util.Optional;
-
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -12,6 +12,9 @@ import com.blinkut.flashsale.event.service.OutboxEventService;
 
 @Service
 public class InventoryService {
+
+    private static final Logger log =
+            LoggerFactory.getLogger(InventoryService.class);
 
     private final InventoryRepository inventoryRepository;
     private final OutboxEventService outboxEventService;
@@ -24,117 +27,103 @@ public class InventoryService {
         this.outboxEventService = outboxEventService;
     }
 
-    // 1. Add new inventory
+    // Add Inventory
     @Transactional
     public Inventory addInventory(Inventory inventory) {
 
-        if (inventory == null) {
+        if (inventory == null
+                || inventory.getStoreId() == null
+                || inventory.getProductId() == null
+                || inventory.getAvailableQuantity() == null
+                || inventory.getReservedQuantity() == null) {
             throw new IllegalArgumentException(
-                    "Inventory details are required");
+                    "Invalid inventory details");
         }
 
-        if (inventory.getStoreId() == null ||
-                inventory.getProductId() == null ||
-                inventory.getStoreId() <= 0 ||
-                inventory.getProductId() <= 0) {
-
+        if (inventory.getStoreId() <= 0
+                || inventory.getProductId() <= 0
+                || inventory.getAvailableQuantity() < 0
+                || inventory.getReservedQuantity() < 0) {
             throw new IllegalArgumentException(
-                    "Valid Store ID and Product ID are required");
-        }
-
-        if (inventory.getAvailableQuantity() == null ||
-                inventory.getReservedQuantity() == null) {
-
-            throw new IllegalArgumentException(
-                    "Stock quantities are required");
-        }
-
-        if (inventory.getAvailableQuantity() < 0 ||
-                inventory.getReservedQuantity() < 0) {
-
-            throw new IllegalArgumentException(
-                    "Stock quantities cannot be negative");
-        }
-
-        Optional<Inventory> existingInventory =
-                inventoryRepository.findByStoreIdAndProductId(
-                        inventory.getStoreId(),
-                        inventory.getProductId());
-
-        if (existingInventory.isPresent()) {
-            throw new IllegalArgumentException(
-                    "Inventory already exists for this store and product");
+                    "Invalid inventory values");
         }
 
         return inventoryRepository.save(inventory);
     }
 
-    // 2. Get inventory
+    // Get Inventory
     @Transactional(readOnly = true)
     public Inventory getInventory(Long storeId, Long productId) {
 
-        validateStoreAndProduct(storeId, productId);
+        if (storeId == null || storeId <= 0
+                || productId == null || productId <= 0) {
+            throw new IllegalArgumentException(
+                    "Invalid store ID or product ID");
+        }
 
         return inventoryRepository
                 .findByStoreIdAndProductId(storeId, productId)
                 .orElseThrow(() ->
-                        new IllegalArgumentException(
-                                "Inventory not found"));
+                        new IllegalArgumentException("Inventory not found"));
     }
 
-    // 3. Reserve stock safely
+    // Reserve Stock
     @Transactional
     public boolean reserveStock(
-            Long storeId,
-            Long productId,
-            Integer quantity) {
+            Long storeId, Long productId, Integer quantity) {
 
-        validateStoreAndProduct(storeId, productId);
-        validateQuantity(quantity);
+        validateStockRequest(storeId, productId, quantity);
 
-        // Atomic conditional update:
-        // Stock is reserved only if sufficient quantity exists.
         int updatedRows = inventoryRepository.reserveStock(
-                storeId,
-                productId,
-                quantity);
+                storeId, productId, quantity);
+
+        log.info("Inventory reserve query affected rows: {}", updatedRows);
 
         if (updatedRows != 1) {
             return false;
         }
 
-        Inventory inventory = getInventory(storeId, productId);
-
-        // Save event in the same database transaction.
-        outboxEventService.saveInventoryEvent(
-                storeId,
-                productId,
-                inventory.getAvailableQuantity(),
-                inventory.getReservedQuantity());
+        saveInventoryEvent(storeId, productId);
 
         return true;
     }
 
-    // 4. Release reserved stock
+    // Release Stock
     @Transactional
     public void releaseStock(
-            Long storeId,
-            Long productId,
-            Integer quantity) {
+            Long storeId, Long productId, Integer quantity) {
 
-        validateStoreAndProduct(storeId, productId);
-        validateQuantity(quantity);
+        validateStockRequest(storeId, productId, quantity);
+
+        log.info(
+                "Starting stock release: storeId={}, productId={}, quantity={}",
+                storeId, productId, quantity);
 
         int updatedRows = inventoryRepository.releaseStock(
-                storeId,
-                productId,
-                quantity);
+                storeId, productId, quantity);
+
+        log.info("Inventory release query affected rows: {}", updatedRows);
 
         if (updatedRows != 1) {
             throw new IllegalStateException(
                     "Unable to release reserved stock");
         }
 
+        saveInventoryEvent(storeId, productId);
+
+        Inventory inventory = getInventory(storeId, productId);
+
+        log.info(
+                "Inventory after release: available={}, reserved={}",
+                inventory.getAvailableQuantity(),
+                inventory.getReservedQuantity());
+
+        log.info("Stock release completed successfully");
+    }
+
+    // Save inventory event in Outbox
+    private void saveInventoryEvent(Long storeId, Long productId) {
+
         Inventory inventory = getInventory(storeId, productId);
 
         outboxEventService.saveInventoryEvent(
@@ -142,27 +131,20 @@ public class InventoryService {
                 productId,
                 inventory.getAvailableQuantity(),
                 inventory.getReservedQuantity());
+
+        log.info(
+                "Inventory event saved to Outbox: storeId={}, productId={}",
+                storeId, productId);
     }
 
-    // 5. Validate store and product IDs
-    private void validateStoreAndProduct(
-            Long storeId,
-            Long productId) {
+    private void validateStockRequest(
+            Long storeId, Long productId, Integer quantity) {
 
-        if (storeId == null || productId == null ||
-                storeId <= 0 || productId <= 0) {
-
+        if (storeId == null || storeId <= 0
+                || productId == null || productId <= 0
+                || quantity == null || quantity <= 0) {
             throw new IllegalArgumentException(
-                    "Valid Store ID and Product ID are required");
-        }
-    }
-
-    // 6. Validate quantity
-    private void validateQuantity(Integer quantity) {
-
-        if (quantity == null || quantity <= 0) {
-            throw new IllegalArgumentException(
-                    "Quantity must be greater than zero");
+                    "Invalid stock request");
         }
     }
 }

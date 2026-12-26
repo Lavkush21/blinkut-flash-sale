@@ -10,7 +10,8 @@ import org.springframework.kafka.config.TopicBuilder;
 public class KafkaTopicConfig {
 
     @Bean
-    public NewTopic inventoryEventsTopic() {
+    NewTopic inventoryEventsTopic() {
+
         return TopicBuilder.name("inventory-events")
                 .partitions(3)
                 .replicas(1)
